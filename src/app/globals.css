@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-primary: #0f172a;
+  --bg-secondary: #1e293b;
+  --bg-card: #1e293b;
+  --border: #334155;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+}
+
+body {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--bg-primary); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+/* Card component */
+.card {
+  @apply rounded-lg border border-slate-700 bg-slate-800 p-4;
+}
+
+/* Status badge */
+.badge {
+  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium;
+}
+.badge-active { @apply bg-emerald-500/20 text-emerald-400; }
+.badge-inclined { @apply bg-amber-500/20 text-amber-400; }
+.badge-critical { @apply bg-red-500/20 text-red-400; }
+.badge-decommissioned { @apply bg-slate-500/20 text-slate-400; }
+
+/* Health score colors */
+.health-high { color: #22c55e; }
+.health-medium { color: #f59e0b; }
+.health-low { color: #ef4444; }
+
+/* Button styles */
+.btn {
+  @apply inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors;
+}
+.btn-primary {
+  @apply bg-blue-600 text-white hover:bg-blue-700;
+}
+.btn-secondary {
+  @apply bg-slate-700 text-slate-200 hover:bg-slate-600;
+}
+.btn-danger {
+  @apply bg-red-600/20 text-red-400 hover:bg-red-600/30;
+}
+.btn-ghost {
+  @apply text-slate-400 hover:text-slate-200 hover:bg-slate-700;
+}
+
+/* Table styles */
+.data-table {
+  @apply w-full text-sm;
+}
+.data-table th {
+  @apply text-left text-xs font-medium uppercase text-slate-400 px-4 py-3 border-b border-slate-700;
+}
+.data-table td {
+  @apply px-4 py-3 border-b border-slate-700/50;
+}
+.data-table tr:hover td {
+  @apply bg-slate-800/50;
+}
+
+/* Pulse animation for crawling */
+@keyframes crawl-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+.animate-crawl { animation: crawl-pulse 2s ease-in-out infinite; }
+
+/* Leaflet overrides for dark theme */
+.leaflet-container { background: #1a1a2e; }
+.leaflet-popup-content-wrapper { background: #1e293b !important; color: #f1f5f9 !important; border: 1px solid #334155 !important; border-radius: 10px !important; box-shadow: 0 8px 24px rgba(0,0,0,0.5) !important; }
+.leaflet-popup-tip { background: #1e293b !important; }
+.leaflet-popup-close-button { color: #94a3b8 !important; font-size: 18px !important; }
+.leaflet-popup-close-button:hover { color: #f1f5f9 !important; }
+.sat-tooltip { background: #1e293b !important; color: #f1f5f9 !important; border: 1px solid #334155 !important; border-radius: 6px !important; padding: 4px 10px !important; font-size: 12px !important; box-shadow: 0 4px 12px rgba(0,0,0,0.4) !important; }
+.sat-tooltip::before { border-top-color: #334155 !important; }
