@@ -1,6 +1,18 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useInvalidateAll } from '@/lib/queries';
+import {
+  Rocket,
+  RefreshCw,
+  Check,
+  X,
+  AlertTriangle,
+  Play,
+  Terminal,
+  Trash2,
+  Info,
+} from 'lucide-react';
 
 interface CrawlStep {
   id: string;
@@ -48,12 +60,25 @@ const CRAWL_STEPS: CrawlStep[] = [
     result: null,
     error: null,
   },
+  {
+    id: 'bounds',
+    name: 'Enrich Bounds',
+    description: 'Fetch coverage bounds & EIRP data from SatBeams metadata for map overlays',
+    endpoint: '/api/enrich/bounds',
+    batched: true,
+    status: 'idle',
+    progress: 0,
+    result: null,
+    error: null,
+  },
 ];
 
 export default function CrawlPage() {
   const [steps, setSteps] = useState(CRAWL_STEPS);
   const [isRunning, setIsRunning] = useState(false);
   const [log, setLog] = useState<string[]>([]);
+  const [crawlAll, setCrawlAll] = useState(false);
+  const invalidateAll = useInvalidateAll();
 
   const addLog = (msg: string) => {
     const timestamp = new Date().toLocaleTimeString();
@@ -72,25 +97,26 @@ export default function CrawlPage() {
 
     try {
       if (step.batched) {
-        // Run in batches
         let batch = 0;
         let done = false;
 
         while (!done) {
           addLog(`${step.name}: Processing batch ${batch + 1}...`);
-          const res = await fetch(`${step.endpoint}?batch=${batch}`, { method: 'POST' });
+          const scopeParam = crawlAll ? '&scope=all&filtered=false' : '';
+          const res = await fetch(`${step.endpoint}?batch=${batch}${scopeParam}`, { method: 'POST' });
           const json = await res.json();
 
           if (!json.success) throw new Error(json.error || 'Failed');
 
-          updateStep(step.id, { progress: json.data.progress || ((batch + 1) * 20) });
+          const serverProgress = json.data.progress;
+          const estimatedProgress = json.data.done ? 100 : Math.min(95, Math.round(((batch + 1) / Math.max(batch + 2, 5)) * 100));
+          updateStep(step.id, { progress: serverProgress || estimatedProgress });
           done = json.data.done;
           batch++;
 
           if (!done) await new Promise((r) => setTimeout(r, 500));
         }
       } else {
-        // Single request
         const res = await fetch(step.endpoint, { method: 'POST' });
         const json = await res.json();
 
@@ -114,11 +140,12 @@ export default function CrawlPage() {
 
     for (const step of steps) {
       await runStep(step);
-      // Brief pause between stages
       await new Promise((r) => setTimeout(r, 1000));
     }
 
     addLog('Pipeline complete!');
+    // Invalidate all React Query caches so other pages show fresh data
+    invalidateAll();
     setIsRunning(false);
   };
 
@@ -126,7 +153,15 @@ export default function CrawlPage() {
     setIsRunning(true);
     const step = steps.find((s) => s.id === stepId);
     if (step) await runStep(step);
+    invalidateAll();
     setIsRunning(false);
+  };
+
+  const stepIcon = (step: CrawlStep, index: number) => {
+    if (step.status === 'completed') return <Check className="w-4 h-4" />;
+    if (step.status === 'running') return <RefreshCw className="w-4 h-4 animate-spin" />;
+    if (step.status === 'error') return <X className="w-4 h-4" />;
+    return <span className="text-sm font-bold">{index + 1}</span>;
   };
 
   return (
@@ -145,12 +180,49 @@ export default function CrawlPage() {
         >
           {isRunning ? (
             <>
-              <span className="animate-spin">⟳</span> Crawling...
+              <RefreshCw className="w-4 h-4 animate-spin" />
+              Crawling...
             </>
           ) : (
-            <>🚀 Run Full Crawl</>
+            <>
+              <Rocket className="w-4 h-4" />
+              Run Full Crawl
+            </>
           )}
         </button>
+      </div>
+
+      {/* Scope Toggle */}
+      <div className="mb-6 flex items-center gap-3">
+        <span className="text-sm text-slate-400">Scope:</span>
+        <button
+          onClick={() => setCrawlAll(false)}
+          disabled={isRunning}
+          className={`text-xs px-3 py-1.5 rounded-md transition ${
+            !crawlAll
+              ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+              : 'bg-slate-800 text-slate-400 border border-slate-700 hover:border-slate-600'
+          }`}
+        >
+          EOL / Inclined Only
+        </button>
+        <button
+          onClick={() => setCrawlAll(true)}
+          disabled={isRunning}
+          className={`text-xs px-3 py-1.5 rounded-md transition ${
+            crawlAll
+              ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+              : 'bg-slate-800 text-slate-400 border border-slate-700 hover:border-slate-600'
+          }`}
+        >
+          All 568 Satellites
+        </button>
+        {crawlAll && (
+          <span className="text-xs text-amber-400/70 flex items-center gap-1">
+            <AlertTriangle className="w-3 h-3" />
+            This will take significantly longer (~30-60 min)
+          </span>
+        )}
       </div>
 
       {/* Pipeline Steps */}
@@ -162,13 +234,11 @@ export default function CrawlPage() {
                 <div
                   className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold
                     ${step.status === 'completed' ? 'bg-emerald-500/20 text-emerald-400' :
-                      step.status === 'running' ? 'bg-blue-500/20 text-blue-400 animate-crawl' :
+                      step.status === 'running' ? 'bg-blue-500/20 text-blue-400' :
                       step.status === 'error' ? 'bg-red-500/20 text-red-400' :
                       'bg-slate-700 text-slate-400'}`}
                 >
-                  {step.status === 'completed' ? '✓' :
-                   step.status === 'running' ? '⟳' :
-                   step.status === 'error' ? '✗' : i + 1}
+                  {stepIcon(step, i)}
                 </div>
                 <div>
                   <h3 className="text-white font-medium">{step.name}</h3>
@@ -182,10 +252,10 @@ export default function CrawlPage() {
                     <div className="h-2 rounded-full bg-slate-700 overflow-hidden">
                       <div
                         className="h-full bg-blue-500 transition-all duration-500"
-                        style={{ width: `${step.progress}%` }}
+                        style={{ width: `${Math.min(step.progress, 100)}%` }}
                       />
                     </div>
-                    <p className="text-xs text-slate-400 text-right mt-1">{step.progress}%</p>
+                    <p className="text-xs text-slate-400 text-right mt-1">{Math.min(step.progress, 100)}%</p>
                   </div>
                 )}
                 {step.error && (
@@ -196,12 +266,12 @@ export default function CrawlPage() {
                   disabled={isRunning}
                   className={`btn btn-secondary text-xs ${isRunning ? 'opacity-50' : ''}`}
                 >
+                  <Play className="w-3 h-3" />
                   Run
                 </button>
               </div>
             </div>
 
-            {/* Result summary */}
             {step.result && (
               <div className="mt-3 p-3 rounded bg-slate-800/50 text-xs text-slate-300 font-mono">
                 {JSON.stringify(step.result, null, 2)}
@@ -215,11 +285,15 @@ export default function CrawlPage() {
       {log.length > 0 && (
         <div className="card">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-medium text-slate-400">Crawl Log</h3>
+            <h3 className="text-sm font-medium text-slate-400 flex items-center gap-2">
+              <Terminal className="w-4 h-4" />
+              Crawl Log
+            </h3>
             <button
               onClick={() => setLog([])}
-              className="text-xs text-slate-500 hover:text-slate-300"
+              className="text-xs text-slate-500 hover:text-slate-300 flex items-center gap-1"
             >
+              <Trash2 className="w-3 h-3" />
               Clear
             </button>
           </div>
@@ -242,12 +316,16 @@ export default function CrawlPage() {
 
       {/* Info */}
       <div className="mt-8 p-4 rounded-lg border border-slate-700/50 bg-slate-800/30">
-        <h3 className="text-sm font-medium text-slate-400 mb-2">How it works</h3>
+        <h3 className="text-sm font-medium text-slate-400 mb-2 flex items-center gap-2">
+          <Info className="w-4 h-4" />
+          How it works
+        </h3>
         <div className="text-xs text-slate-500 space-y-1">
           <p><strong className="text-slate-400">Step 1:</strong> Fetches ~500 GEO satellites from CelesTrak API, enriches with SatSig data for launch dates and operators.</p>
           <p><strong className="text-slate-400">Step 2:</strong> For satellites approaching EOL or in inclined orbit, scrapes LyngSat to identify TV channels and broadcasters.</p>
           <p><strong className="text-slate-400">Step 3:</strong> Downloads footprint coverage maps from SatBeams and stores them for map overlay visualization.</p>
-          <p className="mt-2 text-slate-400">Each step runs in batches to stay within Vercel&apos;s function limits. The full pipeline takes 5-15 minutes.</p>
+          <p><strong className="text-slate-400">Step 4:</strong> Enriches footprints with geographic bounds and peak EIRP signal data from SatBeams metadata.</p>
+          <p className="mt-2 text-slate-400">Each step runs in batches to stay within Vercel&apos;s function limits. The full pipeline takes 5-15 minutes (longer for all 568 satellites).</p>
         </div>
       </div>
     </div>

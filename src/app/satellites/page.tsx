@@ -1,44 +1,31 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import { Satellite } from '@/types';
+import { useState, useEffect } from 'react';
+import { useSatellites } from '@/lib/queries';
+import {
+  Search,
+  Filter,
+  ChevronUp,
+  ChevronDown,
+  AlertTriangle,
+  Check,
+  FileText,
+  FileSpreadsheet,
+} from 'lucide-react';
 
 export default function SatellitesPage() {
-  const [satellites, setSatellites] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [eolFilter, setEolFilter] = useState(false);
   const [sortBy, setSortBy] = useState('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
-  const [total, setTotal] = useState(0);
 
-  const fetchSatellites = useCallback(async () => {
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (search) params.set('search', search);
-    if (statusFilter) params.set('status', statusFilter);
-    if (eolFilter) params.set('eol', 'true');
-    params.set('sort', sortBy);
-    params.set('order', sortOrder);
-    params.set('limit', '200');
-
-    try {
-      const res = await fetch(`/api/satellites?${params}`);
-      const json = await res.json();
-      if (json.success) {
-        setSatellites(json.data || []);
-        setTotal(json.total || 0);
-      }
-    } catch (err) {
-      console.error('Failed to fetch satellites:', err);
-    }
-    setLoading(false);
-  }, [search, statusFilter, eolFilter, sortBy, sortOrder]);
-
+  // Debounce search to avoid rapid refetches
   useEffect(() => {
-    fetchSatellites();
-  }, [fetchSatellites]);
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   // Read URL params on mount
   useEffect(() => {
@@ -46,6 +33,17 @@ export default function SatellitesPage() {
     if (params.get('eol') === 'true') setEolFilter(true);
     if (params.get('status')) setStatusFilter(params.get('status') || '');
   }, []);
+
+  const { data, isLoading, isFetching } = useSatellites({
+    search: debouncedSearch,
+    status: statusFilter,
+    eol: eolFilter,
+    sort: sortBy,
+    order: sortOrder,
+  });
+
+  const satellites = data?.data || [];
+  const total = data?.total || 0;
 
   const toggleSort = (col: string) => {
     if (sortBy === col) {
@@ -62,35 +60,45 @@ export default function SatellitesPage() {
         <h1 className="text-2xl font-bold text-white">Satellites</h1>
         <p className="text-sm text-slate-400 mt-1">
           {total} satellites tracked
+          {isFetching && !isLoading && (
+            <span className="ml-2 text-blue-400 text-xs animate-pulse">Updating...</span>
+          )}
         </p>
       </div>
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3 mb-6">
-        <input
-          type="text"
-          placeholder="Search by name or operator..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none w-64"
-        />
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+          <input
+            type="text"
+            placeholder="Search by name or operator..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="rounded-lg border border-slate-600 bg-slate-800 pl-9 pr-4 py-2 text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none w-64"
+          />
+        </div>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"
-        >
-          <option value="">All Statuses</option>
-          <option value="active">Active</option>
-          <option value="inclined">Inclined Orbit</option>
-          <option value="decommissioned">Decommissioned</option>
-        </select>
+        <div className="relative">
+          <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-lg border border-slate-600 bg-slate-800 pl-8 pr-3 py-2 text-sm text-white appearance-none"
+          >
+            <option value="">All Statuses</option>
+            <option value="active">Active</option>
+            <option value="inclined">Inclined Orbit</option>
+            <option value="decommissioned">Decommissioned</option>
+          </select>
+        </div>
 
         <button
           onClick={() => setEolFilter(!eolFilter)}
           className={`btn ${eolFilter ? 'btn-primary' : 'btn-secondary'}`}
         >
-          {eolFilter ? '✓ ' : ''}EOL within 2 years
+          {eolFilter ? <Check className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+          EOL within 2 years
         </button>
 
         <div className="ml-auto flex gap-2">
@@ -98,20 +106,22 @@ export default function SatellitesPage() {
             href={`/api/export?format=csv&type=satellites${eolFilter ? '&eol=true' : ''}`}
             className="btn btn-secondary"
           >
-            📄 CSV
+            <FileText className="w-4 h-4" />
+            CSV
           </a>
           <a
             href={`/api/export?format=excel&type=all${eolFilter ? '&eol=true' : ''}`}
             className="btn btn-secondary"
           >
-            📊 Excel
+            <FileSpreadsheet className="w-4 h-4" />
+            Excel
           </a>
         </div>
       </div>
 
       {/* Table */}
       <div className="card overflow-hidden">
-        {loading ? (
+        {isLoading ? (
           <div className="text-center py-12 text-slate-400 animate-crawl">
             Loading satellites...
           </div>
@@ -174,12 +184,17 @@ function SortHeader({ label, col, current, order, onClick }: {
   order: 'asc' | 'desc';
   onClick: (col: string) => void;
 }) {
+  const isActive = current === col;
   return (
-    <th className="cursor-pointer hover:text-white" onClick={() => onClick(col)}>
-      {label}
-      {current === col && (
-        <span className="ml-1">{order === 'asc' ? '↑' : '↓'}</span>
-      )}
+    <th className="cursor-pointer hover:text-white select-none" onClick={() => onClick(col)}>
+      <span className="inline-flex items-center gap-1">
+        {label}
+        {isActive && (
+          order === 'asc'
+            ? <ChevronUp className="w-3 h-3" />
+            : <ChevronDown className="w-3 h-3" />
+        )}
+      </span>
     </th>
   );
 }

@@ -30,7 +30,10 @@ export interface SatBeamsFootprint {
   band: string;
   beamName: string;
   imageUrl: string;
+  tileUrlPattern: string | null; // e.g. https://static.satbeams.com/tiles/{beamId}/{z}/{x}/{y}.png
+  beamId: string; // raw beam name for tile lookups, e.g. "103W-Ka-A1B1"
   eirpPeak: number | null;
+  bounds: { west: number; south: number; east: number; north: number } | null;
 }
 
 /**
@@ -77,64 +80,179 @@ export async function scrapeSatelliteList(): Promise<SatBeamsSatellite[]> {
 }
 
 /**
- * Scrape footprint data for a specific satellite
+ * Scrape footprint data for a specific satellite.
+ *
+ * SatBeams embeds beam data as a JSON object in the raw HTML:
+ *   "footprint_data":{"beams":[{id, name, band, fullname, satellite, norad, ...}, ...]}
+ *
+ * Each beam has a `name` field like "7W-Ka-201" or "19E-Ku-MENA" which maps
+ * to a thumbnail URL: /images/foot_thumbs/{name}_tn.gif
+ *
+ * We parse this JSON from the raw HTML to extract all beams reliably,
+ * without needing JavaScript execution.
  */
 export async function scrapeFootprints(
   noradId: number,
-  satelliteName: string
+  satelliteName: string,
+  fetchMetadata: boolean = false
 ): Promise<SatBeamsFootprint[]> {
   console.log(`[SatBeams] Scraping footprints for ${satelliteName} (NORAD: ${noradId})...`);
 
   try {
-    await delay(500); // Brief delay
+    await delay(500);
     const html = await fetchHTML(`https://www.satbeams.com/footprints?norad=${noradId}`);
-    const $ = cheerio.load(html);
     const footprints: SatBeamsFootprint[] = [];
 
-    // SatBeams shows footprint images in a gallery-style layout
-    // Each footprint has a title (beam name), band info, and an image
-    $('div.footprint, div.beam-footprint, .footprint-item').each((_, el) => {
-      const title = $(el).find('h3, h4, .title, .beam-name').text().trim();
-      const img = $(el).find('img').attr('src');
+    // Extract the beams array from the embedded JSON: "beams":[...]
+    const beams = extractBeamsFromJson(html);
 
-      if (!img) return;
+    if (beams.length > 0) {
+      for (const beam of beams) {
+        const beamName = beam.name; // e.g. "7W-Ka-201", "19E-Ku-MENA"
+        if (!beamName) continue;
 
-      const imageUrl = img.startsWith('http') ? img : `https://www.satbeams.com${img}`;
-      const band = detectBand(title);
+        // Parse the beam name to extract band and display name
+        const parts = beamName.split('-');
+        let band = beam.band || 'Unknown';
+        let displayName = beam.alternatename || beam.fullname || beamName;
 
-      footprints.push({
-        satelliteName,
-        band,
-        beamName: title || 'Unknown Beam',
-        imageUrl,
-        eirpPeak: null,
-      });
-    });
+        // If band not in beam data, derive from the name
+        if (!band || band === 'Unknown') {
+          if (parts.length >= 2) {
+            band = parts[1]; // Second part is typically the band
+          }
+        }
 
-    // Also try to find footprints from direct image links
-    if (footprints.length === 0) {
-      $('img[src*="footprint"], img[src*="beam"], img[src*="coverage"]').each((_, img) => {
-        const src = $(img).attr('src');
-        if (!src) return;
+        // Use alternatename for cleaner display, fallback to last part of name
+        if (!displayName && parts.length >= 3) {
+          displayName = parts.slice(2).join('-');
+        }
 
-        const imageUrl = src.startsWith('http') ? src : `https://www.satbeams.com${src}`;
-        const alt = $(img).attr('alt') || '';
-        const band = detectBand(alt);
+        const imageUrl = `https://www.satbeams.com/images/foot_thumbs/${beamName}_tn.gif`;
+        const tileUrlPattern = `https://static.satbeams.com/tiles/${beamName}/{z}/{x}/{y}.png`;
+
+        // Optionally fetch metadata for bounds and signal levels
+        let bounds: SatBeamsFootprint['bounds'] = null;
+        let eirpPeak: number | null = null;
+        if (fetchMetadata) {
+          try {
+            const metaRes = await fetchWithRetry(
+              `https://static.satbeams.com/tiles84/${beamName}/metadata.json`
+            );
+            if (metaRes.ok) {
+              const meta = await metaRes.json();
+              if (meta.bounds && Array.isArray(meta.bounds) && meta.bounds.length === 4) {
+                bounds = {
+                  west: meta.bounds[0],
+                  south: meta.bounds[1],
+                  east: meta.bounds[2],
+                  north: meta.bounds[3],
+                };
+              }
+              if (meta.maxSignalLevel) {
+                eirpPeak = parseFloat(meta.maxSignalLevel);
+              }
+            }
+          } catch {
+            // Metadata not available for this beam — continue without it
+          }
+        }
+
+        footprints.push({
+          satelliteName: beam.satellite || satelliteName,
+          band,
+          beamName: displayName || beamName,
+          beamId: beamName,
+          imageUrl,
+          tileUrlPattern,
+          eirpPeak,
+          bounds,
+        });
+      }
+    } else {
+      // Fallback: try the old regex approach for backwards compatibility
+      console.log(`[SatBeams] No JSON beams found, trying regex fallback for ${satelliteName}`);
+      const thumbRegex = /foot_thumbs\/([^"'\s]+?)_tn\.gif/g;
+      let match;
+      const seen = new Set<string>();
+
+      while ((match = thumbRegex.exec(html)) !== null) {
+        const beamId = match[1];
+        if (seen.has(beamId)) continue;
+        seen.add(beamId);
+
+        const lowerBeamId = beamId.toLowerCase();
+        if (lowerBeamId === 'home' || lowerBeamId === 'logo' || lowerBeamId === 'satbeams') continue;
+        if (lowerBeamId.includes('banner') || lowerBeamId.includes('header')) continue;
+
+        const parts = beamId.split('-');
+        let band = 'Unknown';
+        let displayName = beamId;
+
+        if (parts.length >= 3) {
+          band = parts[1];
+          displayName = parts.slice(2).join('-');
+        }
 
         footprints.push({
           satelliteName,
           band,
-          beamName: alt || 'Coverage',
-          imageUrl,
+          beamName: displayName,
+          beamId,
+          imageUrl: `https://www.satbeams.com/images/foot_thumbs/${beamId}_tn.gif`,
+          tileUrlPattern: `https://static.satbeams.com/tiles/${beamId}/{z}/{x}/{y}.png`,
           eirpPeak: null,
+          bounds: null,
         });
-      });
+      }
     }
 
     console.log(`[SatBeams] Found ${footprints.length} footprints for ${satelliteName}`);
     return footprints;
   } catch (error) {
     console.error(`[SatBeams] Failed to scrape footprints for ${satelliteName}:`, error);
+    return [];
+  }
+}
+
+/**
+ * Extract the beams array from the embedded JSON in SatBeams HTML.
+ * Looks for the pattern: "beams":[{...}, {...}, ...]
+ */
+function extractBeamsFromJson(html: string): Array<{
+  id?: string;
+  name: string;
+  band?: string;
+  fullname?: string;
+  alternatename?: string;
+  satellite?: string;
+  norad?: string;
+  mapcount?: number;
+}> {
+  const marker = '"beams":[';
+  const startIdx = html.indexOf(marker);
+  if (startIdx === -1) return [];
+
+  const arrayStart = startIdx + marker.length - 1; // include the [
+
+  // Find matching closing ]
+  let depth = 0;
+  let end = -1;
+  for (let i = arrayStart; i < html.length; i++) {
+    if (html[i] === '[') depth++;
+    else if (html[i] === ']') {
+      depth--;
+      if (depth === 0) { end = i + 1; break; }
+    }
+  }
+
+  if (end === -1) return [];
+
+  try {
+    const beamsStr = html.substring(arrayStart, end);
+    return JSON.parse(beamsStr);
+  } catch (error) {
+    console.error('[SatBeams] Failed to parse beams JSON:', error);
     return [];
   }
 }
@@ -208,7 +326,7 @@ function extractBands(text: string): string[] {
   if (upper.includes('KU-BAND') || upper.includes('KU BAND') || /\bKU\b/.test(upper)) bands.push('Ku');
   if (upper.includes('KA-BAND') || upper.includes('KA BAND') || /\bKA\b/.test(upper)) bands.push('Ka');
   if (upper.includes('L-BAND') || upper.includes('L BAND')) bands.push('L');
-  return [...new Set(bands)];
+  return Array.from(new Set(bands));
 }
 
 function detectBand(text: string): string {

@@ -1,4 +1,6 @@
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import AnalyticsDashboard from '@/components/AnalyticsDashboard';
+import { Satellite, AlertTriangle, Radio, Tv } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,26 +17,27 @@ async function getStats() {
 
   const supabase = createServerClient();
 
+  const twoYearsFromNow = new Date();
+  twoYearsFromNow.setFullYear(twoYearsFromNow.getFullYear() + 2);
+
   const [
     { count: totalSats },
     { count: inclinedSats },
     { count: totalCustomers },
+    { count: eolSats },
     { data: lastJob },
   ] = await Promise.all([
-    supabase.from('satellites').select('*', { count: 'exact', head: true }),
-    supabase.from('satellites').select('*', { count: 'exact', head: true }).or('is_inclined.eq.true,status.eq.inclined'),
-    supabase.from('customers').select('*', { count: 'exact', head: true }),
+    supabase.from('satellites').select('id', { count: 'exact' }).limit(0),
+    supabase.from('satellites').select('id', { count: 'exact' }).or('is_inclined.eq.true,status.eq.inclined').limit(0),
+    supabase.from('customers').select('id', { count: 'exact' }).limit(0),
+    supabase
+      .from('satellites')
+      .select('id', { count: 'exact' })
+      .lte('expected_eol', twoYearsFromNow.toISOString().split('T')[0])
+      .gt('expected_eol', new Date().toISOString().split('T')[0])
+      .limit(0),
     supabase.from('crawl_jobs').select('completed_at').order('completed_at', { ascending: false }).limit(1),
   ]);
-
-  // Count satellites approaching EOL in 2 years
-  const twoYearsFromNow = new Date();
-  twoYearsFromNow.setFullYear(twoYearsFromNow.getFullYear() + 2);
-  const { count: eolSats } = await supabase
-    .from('satellites')
-    .select('*', { count: 'exact', head: true })
-    .lte('expected_eol', twoYearsFromNow.toISOString().split('T')[0])
-    .gt('expected_eol', new Date().toISOString().split('T')[0]);
 
   return {
     totalSatellites: totalSats || 0,
@@ -79,7 +82,7 @@ export default async function DashboardPage() {
               <li>Go to <a href="https://supabase.com" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">supabase.com</a> and create a free project</li>
               <li>Open the SQL Editor and run the SQL from <code className="bg-slate-700 px-1 rounded text-xs">supabase/migrations/001_initial_schema.sql</code></li>
               <li>Copy <code className="bg-slate-700 px-1 rounded text-xs">.env.example</code> to <code className="bg-slate-700 px-1 rounded text-xs">.env.local</code></li>
-              <li>Fill in your Supabase URL and keys (found in Settings → API)</li>
+              <li>Fill in your Supabase URL and keys (found in Settings &rarr; API)</li>
               <li>Restart the dev server</li>
             </ol>
           </div>
@@ -104,25 +107,25 @@ export default async function DashboardPage() {
         <StatCard
           label="GEO Satellites Tracked"
           value={stats.totalSatellites}
-          icon="🛰️"
+          icon={Satellite}
           color="blue"
         />
         <StatCard
           label="Approaching EOL (2yr)"
           value={stats.approachingEol}
-          icon="⚠️"
+          icon={AlertTriangle}
           color="amber"
         />
         <StatCard
           label="Inclined Orbit"
           value={stats.inclinedOrbit}
-          icon="📡"
+          icon={Radio}
           color="red"
         />
         <StatCard
           label="Customers Identified"
           value={stats.totalCustomers}
-          icon="📺"
+          icon={Tv}
           color="green"
         />
       </div>
@@ -134,7 +137,7 @@ export default async function DashboardPage() {
             Critical Satellites — Approaching EOL / Inclined Orbit
           </h2>
           <a href="/satellites?eol=true" className="text-sm text-blue-400 hover:text-blue-300">
-            View all →
+            View all &rarr;
           </a>
         </div>
 
@@ -188,14 +191,17 @@ export default async function DashboardPage() {
           </div>
         )}
       </div>
+
+      {/* Analytics Charts */}
+      {configured && <AnalyticsDashboard />}
     </div>
   );
 }
 
-function StatCard({ label, value, icon, color }: {
+function StatCard({ label, value, icon: Icon, color }: {
   label: string;
   value: number;
-  icon: string;
+  icon: any;
   color: 'blue' | 'amber' | 'red' | 'green';
 }) {
   const colorMap = {
@@ -203,6 +209,12 @@ function StatCard({ label, value, icon, color }: {
     amber: 'border-amber-500/30 bg-amber-500/5',
     red: 'border-red-500/30 bg-red-500/5',
     green: 'border-emerald-500/30 bg-emerald-500/5',
+  };
+  const iconColor = {
+    blue: 'text-blue-400',
+    amber: 'text-amber-400',
+    red: 'text-red-400',
+    green: 'text-emerald-400',
   };
   const numberColor = {
     blue: 'text-blue-400',
@@ -215,7 +227,7 @@ function StatCard({ label, value, icon, color }: {
     <div className={`rounded-lg border p-4 ${colorMap[color]}`}>
       <div className="flex items-center justify-between">
         <p className="text-sm text-slate-400">{label}</p>
-        <span className="text-xl">{icon}</span>
+        <Icon className={`w-5 h-5 ${iconColor[color]} opacity-70`} />
       </div>
       <p className={`text-3xl font-bold mt-2 ${numberColor[color]}`}>
         {value.toLocaleString()}

@@ -1,5 +1,6 @@
 import { createServerClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { notFound, redirect } from 'next/navigation';
+import FootprintCard from '@/components/FootprintCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -159,20 +160,16 @@ export default async function SatelliteDetailPage({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {footprints.map((fp) => (
-              <div key={fp.id} className="border border-slate-700 rounded-lg overflow-hidden">
-                <div className="p-3 bg-slate-800/50">
-                  <p className="text-sm font-medium text-white">{fp.beam_name || 'Coverage'}</p>
-                  <p className="text-xs text-slate-400">Band: {fp.band}</p>
-                </div>
-                {fp.image_url && (
-                  <img
-                    src={fp.image_url}
-                    alt={`${satellite.name} ${fp.band} footprint`}
-                    className="w-full h-auto"
-                    loading="lazy"
-                  />
-                )}
-              </div>
+              <FootprintCard
+                key={fp.id}
+                beamName={fp.beam_name || 'Coverage'}
+                band={fp.band}
+                imageUrl={fp.image_url || ''}
+                imagePath={fp.image_path}
+                bounds={fp.bounds}
+                eirpPeak={fp.eirp_peak}
+                satelliteName={satellite.name}
+              />
             ))}
           </div>
         )}
