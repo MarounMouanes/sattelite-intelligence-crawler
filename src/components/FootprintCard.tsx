@@ -42,7 +42,7 @@ export default function FootprintCard({
     // Dynamically import Leaflet
     const initMap = async () => {
       const L = (await import('leaflet')).default;
-      await import('leaflet/dist/leaflet.css');
+      // Leaflet CSS is already loaded via <link> in the map page
 
       const container = mapRef.current;
       if (!container) return;

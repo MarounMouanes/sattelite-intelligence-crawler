@@ -92,9 +92,9 @@ export function invalidateCache(key: string) {
 
 /** Invalidate all cache entries matching a prefix */
 export function invalidateCachePrefix(prefix: string) {
-  for (const key of cache.keys()) {
+  Array.from(cache.keys()).forEach((key) => {
     if (key.startsWith(prefix)) cache.delete(key);
-  }
+  });
 }
 
 /** Clear the entire cache */

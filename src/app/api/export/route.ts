@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
     // Generate export
     if (format === 'excel') {
       const buffer = toExcelBuffer(satellites, customers, groundStations);
-      return new NextResponse(buffer, {
+      return new NextResponse(new Uint8Array(buffer), {
         headers: {
           'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           'Content-Disposition': `attachment; filename="satellite-intel-${new Date().toISOString().split('T')[0]}.xlsx"`,

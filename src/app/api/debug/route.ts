@@ -14,11 +14,11 @@ export async function GET(request: NextRequest) {
 
   if (mode === 'cleanup') {
     // Delete garbage "Home" footprints (old crawl logo entries)
-    const { data: deleted, error, count } = await supabase
+    const { data: deleted, error } = await supabase
       .from('footprints')
       .delete()
       .eq('beam_name', 'Home')
-      .select('id', { count: 'exact' });
+      .select('id');
 
     // Count remaining
     const { count: remaining } = await supabase
