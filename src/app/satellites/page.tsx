@@ -11,6 +11,7 @@ import {
   Check,
   FileText,
   FileSpreadsheet,
+  Loader2,
 } from 'lucide-react';
 
 export default function SatellitesPage() {
@@ -34,7 +35,7 @@ export default function SatellitesPage() {
     if (params.get('status')) setStatusFilter(params.get('status') || '');
   }, []);
 
-  const { data, isLoading, isFetching } = useSatellites({
+  const { data, isLoading, isFetching, isPlaceholderData } = useSatellites({
     search: debouncedSearch,
     status: statusFilter,
     eol: eolFilter,
@@ -44,6 +45,9 @@ export default function SatellitesPage() {
 
   const satellites = data?.data || [];
   const total = data?.total || 0;
+
+  // Refetching = we have old data showing but new data is loading
+  const isRefetching = isFetching && !isLoading;
 
   const toggleSort = (col: string) => {
     if (sortBy === col) {
@@ -60,9 +64,6 @@ export default function SatellitesPage() {
         <h1 className="text-2xl font-bold text-white">Satellites</h1>
         <p className="text-sm text-slate-400 mt-1">
           {total} satellites tracked
-          {isFetching && !isLoading && (
-            <span className="ml-2 text-blue-400 text-xs animate-pulse">Updating...</span>
-          )}
         </p>
       </div>
 
@@ -120,10 +121,49 @@ export default function SatellitesPage() {
       </div>
 
       {/* Table */}
-      <div className="card overflow-hidden">
+      <div className="card overflow-hidden relative">
+        {/* Refetch indicator bar — thin blue line at top of table */}
+        {isRefetching && (
+          <div className="absolute top-0 left-0 right-0 z-10">
+            <div className="h-0.5 bg-blue-500/30 overflow-hidden">
+              <div className="h-full w-1/3 bg-blue-500 animate-slide-right rounded-full" />
+            </div>
+          </div>
+        )}
+
         {isLoading ? (
-          <div className="text-center py-12 text-slate-400 animate-crawl">
-            Loading satellites...
+          /* Skeleton loading — initial load only */
+          <div className="overflow-x-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Satellite</th>
+                  <th>Operator</th>
+                  <th>Position</th>
+                  <th>Status</th>
+                  <th>Launch</th>
+                  <th>Expected EOL</th>
+                  <th>Health</th>
+                  <th>Bands</th>
+                  <th>Customers</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: 15 }).map((_, i) => (
+                  <tr key={i}>
+                    <td><div className="h-4 w-32 bg-slate-700/60 rounded animate-pulse" /></td>
+                    <td><div className="h-4 w-12 bg-slate-700/40 rounded animate-pulse" /></td>
+                    <td><div className="h-4 w-16 bg-slate-700/40 rounded animate-pulse" /></td>
+                    <td><div className="h-5 w-16 bg-slate-700/40 rounded-full animate-pulse" /></td>
+                    <td><div className="h-4 w-20 bg-slate-700/40 rounded animate-pulse" /></td>
+                    <td><div className="h-4 w-20 bg-slate-700/40 rounded animate-pulse" /></td>
+                    <td><div className="h-4 w-8 bg-slate-700/40 rounded animate-pulse" /></td>
+                    <td><div className="h-4 w-16 bg-slate-700/40 rounded animate-pulse" /></td>
+                    <td><div className="h-4 w-6 bg-slate-700/40 rounded animate-pulse" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         ) : satellites.length === 0 ? (
           <div className="text-center py-12 text-slate-500">
@@ -136,16 +176,16 @@ export default function SatellitesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="data-table">
+            <table className={`data-table transition-opacity duration-150 ${isPlaceholderData ? 'opacity-70' : 'opacity-100'}`}>
               <thead>
                 <tr>
-                  <SortHeader label="Satellite" col="name" current={sortBy} order={sortOrder} onClick={toggleSort} />
-                  <SortHeader label="Operator" col="name" current={sortBy} order={sortOrder} onClick={toggleSort} />
-                  <SortHeader label="Position" col="position" current={sortBy} order={sortOrder} onClick={toggleSort} />
-                  <SortHeader label="Status" col="status" current={sortBy} order={sortOrder} onClick={toggleSort} />
-                  <SortHeader label="Launch" col="launch" current={sortBy} order={sortOrder} onClick={toggleSort} />
-                  <SortHeader label="Expected EOL" col="eol" current={sortBy} order={sortOrder} onClick={toggleSort} />
-                  <SortHeader label="Health" col="health" current={sortBy} order={sortOrder} onClick={toggleSort} />
+                  <SortHeader label="Satellite" col="name" current={sortBy} order={sortOrder} onClick={toggleSort} loading={isRefetching} />
+                  <SortHeader label="Operator" col="name" current={sortBy} order={sortOrder} onClick={toggleSort} loading={isRefetching} />
+                  <SortHeader label="Position" col="position" current={sortBy} order={sortOrder} onClick={toggleSort} loading={isRefetching} />
+                  <SortHeader label="Status" col="status" current={sortBy} order={sortOrder} onClick={toggleSort} loading={isRefetching} />
+                  <SortHeader label="Launch" col="launch" current={sortBy} order={sortOrder} onClick={toggleSort} loading={isRefetching} />
+                  <SortHeader label="Expected EOL" col="eol" current={sortBy} order={sortOrder} onClick={toggleSort} loading={isRefetching} />
+                  <SortHeader label="Health" col="health" current={sortBy} order={sortOrder} onClick={toggleSort} loading={isRefetching} />
                   <th>Bands</th>
                   <th>Customers</th>
                 </tr>
@@ -177,12 +217,13 @@ export default function SatellitesPage() {
   );
 }
 
-function SortHeader({ label, col, current, order, onClick }: {
+function SortHeader({ label, col, current, order, onClick, loading }: {
   label: string;
   col: string;
   current: string;
   order: 'asc' | 'desc';
   onClick: (col: string) => void;
+  loading?: boolean;
 }) {
   const isActive = current === col;
   return (
@@ -190,9 +231,11 @@ function SortHeader({ label, col, current, order, onClick }: {
       <span className="inline-flex items-center gap-1">
         {label}
         {isActive && (
-          order === 'asc'
-            ? <ChevronUp className="w-3 h-3" />
-            : <ChevronDown className="w-3 h-3" />
+          loading
+            ? <Loader2 className="w-3 h-3 animate-spin text-blue-400" />
+            : order === 'asc'
+              ? <ChevronUp className="w-3 h-3" />
+              : <ChevronDown className="w-3 h-3" />
         )}
       </span>
     </th>
